@@ -2,7 +2,9 @@
 
 ## 2026-12-03 四角容差 3 mm，重启蒙娜丽莎
 
-操作者已核对纸板和标签贴平、工作区清空、急停在位，并取消另降 2 mm 的候选方案。本轮沿用上次的 4 mm 落笔修正。四角视觉高度容差改为 3 mm，固定起点实测净空容差为 2 mm。69 项回归通过。本轮已回保存起点，12 帧配准的最大四角偏差为 2.063 mm。完整轨迹 499 点、546.7 s，控制器已接受并执行。最终完成状态查 runs/mona-lisa-3mm-tolerance-WWqUP4Zp/execution/plan.json，录像归档路径查同目录上一级 recorder.log。
+操作者已核对纸板和标签贴平、工作区清空、急停在位，并取消另降 2 mm 的候选方案。本轮沿用上次的 4 mm 落笔修正。四角视觉高度容差改为 3 mm，固定起点实测净空容差为 2 mm。69 项回归通过。本轮已回保存起点，12 帧配准的最大四角偏差为 2.063 mm。本轮 return.json 及 runs/mona-lisa-3mm-tolerance-WWqUP4Zp/execution/plan.json 均为 executed=true。73 笔，499 个轨迹点，规划时长 546.7 s，fraction=1.0。记录器因 SQLite database is locked 提前退出，视频覆盖开头 61.5 秒（387 帧）。归档位置见该试验目录下的 recorder.log。
+
+README 中英文及 START 已更新。脚本 scripts/reuse_contact_plane.py 可在同一实测支撑面上将已核验的接触修正应用到新配准，并拒绝重复叠加。离线复现得到与本轮执行一致的 1680 个笔尖和腕部目标，Humble 回归 70 项通过。
 
 ## 2026-12-03 蒙娜丽莎下次落笔目标累计下调 6 mm
 

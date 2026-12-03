@@ -1,6 +1,6 @@
 # 真机运行指南
 
-适用环境：课程工作站、UR7e、腕部 D435i、ROS 2 Humble。以下按 2026-11-24 最后一次成功的小脸试画整理。每次运动由现场操作者手动启动，另一人负责急停。
+适用于课程工作站上的 UR7e、腕部 D435i 和 ROS 2 Humble。首次部署按第 2–5 节建立工位基准。已标定的工位从第 6 节开始，每次先回固定起点再识别纸面。真机运动由现场操作者监督，另一人负责急停。
 
 ## 1. 已验证方案与夹笔基准
 
@@ -8,7 +8,7 @@
 
 这个机械止挡用于重复定位。同一支笔、同一支架和夹爪安装可沿用已核验参数；换笔、磨损、笔尖伸缩、偏心或支架移动后仍须复核。不能仅凭抵住法兰盘就假定所有笔的 TCP 相同。
 
-本次工位成功配置：
+当前工位参数如下。
 
 | 项目 | 数值/行为 |
 | --- | --- |
@@ -20,7 +20,7 @@
 | 起点允许距离 | `motion.max_approach: 0.20` m |
 | 计时 | `motion.geometry_tip_timing: true`，双 URDF 保守速度界 |
 | 每次执行 | 从实时状态重新完整规划、检查碰撞；不重放旧轨迹 |
-| 起止流程 | 先安全返回保存起点 → 画小脸 → 在末笔上方抬笔停止 |
+| 起止流程 | 回到保存的关节起点 → 重新配准四码 → 执行笔画 → 末笔抬起 |
 
 259 mm 是本工位的**有效参数**：间隙核验得到约 264 mm，最后总修正 5 mm 后成功接触试画；不是在 259 mm 基础上继续向下压 5 mm，也不是独立 pivot TCP 标定结果。后续若仍有间隙，应检查笔、相机和纸面，不持续盲目增加补偿。没有笔压闭环，不允许负 hover 硬压桌面。
 
@@ -172,9 +172,9 @@ python3 scripts/save_drawing_start.py --paper runs/paper.yaml
 | 保存的高位起点 | `runs/drawing_start.json` |
 | 小脸笔画和预览 | `runs/smiley/strokes.json`、`preview.svg` |
 
-现场参数、起点、标定和录像均不上传 GitHub；新克隆必须在工位重新创建，不能用示例或仿真数据代替。当前起点仍保留上次成功试画的初始关节姿态，不因文件整理而改变。
+新克隆需要在工位创建现场参数、起点和标定文件。当前工位的固定起点于 12 月 3 日实测，笔尖垂直离纸 120 mm。
 
-## 6. 每次从固定起点画小脸
+## 6. 从固定起点绘画
 
 完成上述准备后，在容器项目目录运行：
 
@@ -219,6 +219,50 @@ PAPER_FILE="$trial_paper" START_FILE=runs/start-new.json \
 
 每次创建独立的 `runs/drawing-XXXXXXXX/`，其中保存返回报告、自动配准产生的纸面和 `execution/plan.json`。只有绘画 action 成功终止才写 `executed: true`。
 
+### 更换图案
+
+新图案可以先通过 `prepare` 生成笔画，查看输出目录中的 `preview.svg`，再把 `STROKES_FILE` 指向同目录的 `strokes.json`。使用日常基准时，清除上一轮终端可能留下的 `PAPER_FILE`，让脚本在回到起点后重新识别纸面。
+
+```bash
+# 容器内，先将自己的线稿路径赋给 image_file
+ros2 run doodle_ur7e doodle prepare "$image_file" --output runs/my-drawing
+# 查看预览并完成现场准备后，此命令会驱动真机
+PAPER_FILE= STROKES_FILE=runs/my-drawing/strokes.json bash scripts/run_smiley_from_start.sh
+```
+
+### 12 月 3 日《蒙娜丽莎》试画
+
+本次使用 73 笔线稿、0.8 mm 笛卡尔规划步长和 100% 滑块。机械臂回到 120 mm 高位起点后读取 12 帧四码，四角最大偏差为 2.06 mm。操作者此前在低位实测笔尖离纸约 4 mm，因此本次在**新配准的平面上沿底座 Z 方向下移 4 mm，一次**，使用 `--hover 0` 绘画。259 mm 有效 TCP 与这项纸面修正分别记录。日常一键脚本使用配置的基准高度，该试验使用单独的接触面文件。
+
+原工位的复现命令如下，依赖本地保存的肖像笔画、笔配置、核验过的接触面及其引用的原始配准文件。纸板支撑、夹笔或相机安装发生变化时，按第 5 节重建基准。先在另一终端按第 7 节启动记录。下面的命令会驱动真机。
+
+```bash
+(
+  set -eo pipefail
+  profile=runs/mona-lisa-contour/portrait.local.yaml
+  strokes=runs/mona-lisa-contour/strokes.json
+  previous=runs/mona-lisa-4mm-19HyhTzo
+  for input in "$profile" "$strokes" "$previous/paper-contact.yaml" \
+    "$previous/paper-registered.yaml" runs/drawing_start.json runs/paper.yaml; do
+    test -r "$input" || { echo "缺少本地试验文件 $input"; exit 1; }
+  done
+  trial=$(mktemp -d runs/mona-lisa-XXXXXXXX)
+  slider=$(timeout 15s ros2 service call /io_and_status_controller/set_speed_slider \
+    ur_msgs/srv/SetSpeedSliderFraction '{speed_slider_fraction: 1.0}')
+  [[ "$slider" == *'success=True'* ]] || { echo "$slider"; exit 1; }
+  python3 scripts/return_drawing_start.py --config "$profile" --start runs/drawing_start.json \
+    --paper "$previous/paper-contact.yaml" --output "$trial/return.json" --execute --supervised
+  ros2 run doodle_ur7e doodle --config "$profile" calibrate \
+    --reference-plane runs/paper.yaml --output "$trial/paper-registered.yaml"
+  python3 scripts/reuse_contact_plane.py --registration "$trial/paper-registered.yaml" \
+    --contact-reference "$previous/paper-contact.yaml" --output "$trial/paper-contact.yaml"
+  ros2 run doodle_ur7e doodle --config "$profile" draw "$strokes" \
+    --paper "$trial/paper-contact.yaml" --hover 0 --output "$trial/execution" --execute --supervised
+)
+```
+
+执行报告记录了 499 个轨迹点、完整路径比例 `1.0`、规划时长 546.7 秒和 `executed: true`。回位与绘画均已完成。相机记录了试验开始后的 61.5 秒（387 帧），随后 rosbag 因 SQLite 锁冲突退出。本次记录可用于检查开头的动作，整幅成画效果需查看实物。
+
 ## 7. 记录与结束
 
 如需调参记录，先在独立容器终端启动：
@@ -228,6 +272,8 @@ python3 scripts/record_trial.py --output "runs/record-$(date +%Y%m%d-%H%M%S)" --
 ```
 
 它只记录 RealSense MP4、逐帧 ROS/接收时间戳、关节/控制器/TF/力反馈 rosbag 和输入快照，不发送运动。默认 20 分钟自动结束；看见 `VIDEO_RECORDING_READY` 并核对 rosbag 日志后，再在另一终端执行画图。视频标称 10 fps，实际时间对齐以 CSV 为准。Ctrl+C 停止此记录器不会取消其他终端的绘画。
+
+使用其他图案时，给记录器传入本次的 `--config`、`--strokes` 和 `--paper`。若在回位后才生成最终接触面，将该文件与执行报告保存在同一试验目录。录制期间通过 ROS topic 查看状态，等记录器退出后再打开 rosbag 数据库。
 
 记录结束后，终端会打印项目 `videos/` 下的 MP4 归档路径。各次录像独立命名，试验目录仍保留原录像、时间戳、rosbag 和参数。
 

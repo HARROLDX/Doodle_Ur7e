@@ -76,3 +76,27 @@ def test_wrapper_missing_inputs_stops_before_speed_service(tmp_path, paper_file,
     assert result.returncode != 0
     assert expected in result.stderr
     assert 'requester:' not in result.stdout
+
+
+def test_contact_plane_reuse_preserves_new_xy_and_rejects_stacked_correction(tmp_path):
+    previous = tmp_path/'registered.yaml'
+    contact = tmp_path/'contact.yaml'
+    current = tmp_path/'current.yaml'
+    output = tmp_path/'result.yaml'
+    base = dict(position=[0., 0., 0.], quaternion=[0., 0., 0., 1.], base_frame='base_link',
+                paper_size=[.15, .15], verified=True, synthetic=False, reference_plane_file='reference.yaml',
+                captured_unix=1., measured_vertical_clearance_m=.12)
+    previous.write_text(yaml.safe_dump(base))
+    contact.write_text(yaml.safe_dump(dict(base, registered_plane_file=str(previous), position=[0., 0., -.004],
+                                           contact_height_adjustment_m=-.004, measured_vertical_clearance_m=.004,
+                                           measurement_tip_base_m=[0., .1, 0.])))
+    current.write_text(yaml.safe_dump(dict(base, position=[.02, .01, 0.], captured_unix=2.)))
+    args = ['--contact-reference', str(contact), '--output', str(output)]
+    result = invoke('reuse_contact_plane.py', '--registration', str(current), *args)
+    assert result.returncode == 0, result.stderr
+    assert yaml.safe_load(output.read_text())['position'] == [.02, .01, -.004]
+    result = invoke('reuse_contact_plane.py', '--registration', str(output), *args)
+    assert result.returncode != 0 and 'unadjusted' in result.stderr
+    current.write_text(yaml.safe_dump(dict(base, position=[.02, .01, .002])))
+    result = invoke('reuse_contact_plane.py', '--registration', str(current), *args)
+    assert result.returncode != 0 and 'support planes differ' in result.stderr
