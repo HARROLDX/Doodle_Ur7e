@@ -45,3 +45,19 @@ def test_lineart_deterministic_and_aspect():
     assert pts[:,0].min()>=0 and pts.max()<=1
     extent = np.ptp(pts,axis=0)
     assert 1.7 < extent[0]/extent[1] < 2.3
+
+
+def test_white_margin_ring_keeps_two_continuous_circular_boundaries():
+    image = np.full((320,320), 255, np.uint8)
+    cv2.circle(image, (160,160), 70, 0, 5)
+    lines = sketch(image)
+    assert len(lines) == 2
+    radii = []
+    for line in lines:
+        np.testing.assert_array_equal(line[0], line[-1])
+        xy = np.asarray(line)*319
+        midpoints = (xy[1:] + xy[:-1])/2
+        distances = np.linalg.norm(np.vstack([xy, midpoints]) - [160,160], axis=1)
+        assert np.ptp(distances) < 1.6
+        radii.append(distances.mean())
+    assert min(radii) < 70 < max(radii)

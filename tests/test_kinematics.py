@@ -27,16 +27,20 @@ def test_geometry_bound_covers_interior_tip_velocity():
             assert np.linalg.norm(derivative) <= bound+1e-9
 
 
-def test_geometry_timing_limits_and_zero_motion():
+@pytest.mark.parametrize('quintic', [False, True])
+def test_geometry_timing_limits_and_zero_motion(quintic):
     m = model()
     q = np.array([[0.]*6, [.03, -.04, .02, -.01, .01, -.02], [.03, -.04, .02, -.01, .01, -.02]])
     c = load_config(Path(__file__).resolve().parents[1]/'config/lab.yaml')
     bounds = m.segment_bounds(q)
-    dt = np.diff(timing(q, c, bounds))
+    dt = np.diff(timing(q, c, bounds, quintic=quintic))
     dq = np.abs(np.diff(q, axis=0))
-    assert np.all(1.5*dq/dt[:, None] <= c['motion']['joint_speed']+1e-9)
-    assert np.all(6*dq/dt[:, None]**2 <= c['motion']['joint_acceleration']+1e-9)
-    assert np.all(1.5*bounds/dt <= c['motion']['tip_speed']+1e-9)
+    u = np.linspace(0., 1., 1001)
+    v = 30*u**2*(1-u)**2 if quintic else 6*u*(1-u)
+    a = 60*u*(1-u)*(1-2*u) if quintic else 6-12*u
+    assert np.all(v.max()*dq/dt[:, None] <= c['motion']['joint_speed']+1e-9)
+    assert np.all(np.abs(a).max()*dq/dt[:, None]**2 <= c['motion']['joint_acceleration']+1e-9)
+    assert np.all(v.max()*bounds/dt <= c['motion']['tip_speed']+1e-9)
     assert timing(q, c, bounds)[-1] < timing(q, c)[-1]
     with pytest.raises(ValueError):
         timing(q, c, [-1, 0])

@@ -17,6 +17,7 @@ def run(argv=None):
     for name in ['mount','scene','doctor']:
         sub.add_parser(name)
     p = sub.add_parser('calibrate'); p.add_argument('--output',default='runs/paper.yaml')
+    p.add_argument('--reference-plane', help='Register current tags on an existing physically measured support plane at the saved start')
     p = sub.add_parser('capture'); p.add_argument('--output',default='runs/capture.png')
     p = sub.add_parser('draw'); p.add_argument('strokes'); p.add_argument('--paper',required=True); p.add_argument('--output',default='runs/plan'); p.add_argument('--hover',type=float,default=.10); p.add_argument('--execute',action='store_true'); p.add_argument('--supervised',action='store_true')
     p = sub.add_parser('baymax', help='Import an image or discuss/generate/confirm with GPT')
@@ -75,7 +76,29 @@ def run(argv=None):
             elif args.command == 'scene':
                 robot.scene(apply=True); print('Configured collision boxes applied and verified.')
             elif args.command == 'calibrate':
-                robot.calibrate(args.output)
+                if not args.reference_plane:
+                    robot.calibrate(args.output)
+                else:
+                    from .core import register_on_measured_plane
+                    output = Path(args.output)
+                    raw_path = output.with_name(output.stem + '-raw.yaml')
+                    if output.exists() or raw_path.exists():
+                        raise ValueError('use a new output file for this registration')
+                    reference = yaml.safe_load(Path(args.reference_plane).read_text())
+                    if not reference.get('raw_calibration_file') or not reference.get('measured_vertical_clearance_m'):
+                        raise ValueError('reference needs its original raw vision file and measured start clearance')
+                    baseline = yaml.safe_load(Path(reference['raw_calibration_file']).read_text())
+                    if reference['captured_unix'] != baseline['captured_unix']:
+                        raise ValueError('raw calibration does not match the measured reference capture')
+                    robot.calibrate(raw_path)
+                    live = yaml.safe_load(raw_path.read_text())
+                    T = robot.fk(robot.state())
+                    tip = T[:3,3] + T[:3,:3] @ config['tip_in_link']
+                    registered = register_on_measured_plane(live, reference, baseline, tip, config)
+                    registered.update(reference_plane_file=args.reference_plane, observation_file=str(raw_path))
+                    with output.open('x') as stream:
+                        yaml.safe_dump(registered, stream)
+                    print(f'Saved measured-plane registration: {output}')
             elif args.command == 'capture':
                 import cv2
                 img,_,_ = robot.capture()
@@ -92,7 +115,8 @@ def run(argv=None):
                 angle = (Rotation.from_quat(config['link_quaternion']).inv() *
                          Rotation.from_matrix(T[:3,:3])).magnitude()
                 print(f'Current tip in {config["base_frame"]}: {tip.tolist()} m; '
-                      f'orientation error {angle:.4f} rad (planning requires <=0.03).')
+                      f'orientation error {np.rad2deg(angle):.2f} deg '
+                      f'(limit {config["motion"]["start_orientation_tolerance_deg"]:g} deg).')
                 robot.controller_check()
                 robot.scene()
                 image,msg,_ = robot.capture()

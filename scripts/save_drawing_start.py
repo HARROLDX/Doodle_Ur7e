@@ -7,7 +7,7 @@ import numpy as np
 import rclpy
 import yaml
 from scipy.spatial.transform import Rotation
-from doodle_ur7e.core import load_config, paper_transform, check_workspace
+from doodle_ur7e.core import load_config, paper_transform, check_workspace, check_start_rotation
 from doodle_ur7e.ros import Robot
 
 
@@ -36,8 +36,7 @@ def main():
         T = r.fk(state)
         tip = T[:3, 3] + T[:3, :3] @ np.asarray(c['tip_in_link'])
         check_workspace(tip, c)
-        if (Rotation.from_quat(c['link_quaternion']).inv() * Rotation.from_matrix(T[:3, :3])).magnitude() > .03:
-            raise ValueError('start orientation differs from config')
+        check_start_rotation(Rotation.from_matrix(T[:3, :3]), Rotation.from_quat(c['link_quaternion']), c)
         if P[:3, 2] @ (tip-P[:3, 3]) < .115:
             raise ValueError('new start must have >=115mm paper clearance for initial 100mm hover trial')
         measured = dict(zip(state.name, state.position))

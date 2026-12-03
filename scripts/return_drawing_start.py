@@ -10,7 +10,7 @@ from rclpy.signals import SignalHandlerOptions
 from rcl_interfaces.srv import GetParameters
 from scipy.spatial.transform import Rotation
 from moveit_msgs.srv import GetCartesianPath
-from doodle_ur7e.core import load_config, paper_transform, timing, check_workspace
+from doodle_ur7e.core import load_config, paper_transform, timing, check_workspace, align_at_tip
 from doodle_ur7e.ros import Robot, pose
 from doodle_ur7e.kinematics import TipKinematics
 from doodle_ur7e.shutdown import stop_signals
@@ -49,8 +49,6 @@ def main():
         target_state.position = [target_q.get(n, v) for n, v in zip(state.name, state.position)]
         goal_T = r.fk(target_state)
         R = goal_T[:3, :3]
-        if Rotation.from_matrix(R.T @ T[:3, :3]).magnitude() > .03:
-            raise ValueError('current orientation differs from saved start; manual positioning required')
         offset = R @ np.asarray(c['tip_in_link'])
         current_tip = T[:3, 3] + T[:3, :3] @ np.asarray(c['tip_in_link'])
         goal_tip = goal_T[:3, 3] + offset
@@ -58,8 +56,8 @@ def main():
         goal_local = paper[:3, :3].T @ (goal_tip-paper[:3, 3])
         # Canceled strokes can be close to paper. The first leg only lifts;
         # require a positive 1mm margin and reject on/below-paper starts.
-        if current_local[2] < .001 or goal_local[2] < .065 or np.linalg.norm(current_tip-goal_tip) > .25:
-            raise ValueError('unsafe/far return start; manually reposition')
+        if current_local[2] < .001 or goal_local[2] < .065:
+            raise ValueError('insufficient paper clearance for return')
         safe_height = max(current_local[2], goal_local[2])+.015
         above_current = current_local.copy(); above_current[2] = safe_height
         above_goal = goal_local.copy(); above_goal[2] = safe_height
@@ -70,7 +68,10 @@ def main():
         req.start_state.joint_state = state
         req.start_state.is_diff = True
         req.group_name, req.link_name = c['group'], c['ik_link']
-        req.waypoints = [pose(v-offset, Rotation.from_matrix(R).as_quat()) for v in tips]
+        target_rotation = Rotation.from_matrix(R)
+        alignment = align_at_tip(tips[0], Rotation.from_matrix(T[:3, :3]), target_rotation, c)
+        req.waypoints = [pose(xyz, quat) for xyz, quat in alignment]
+        req.waypoints.extend(pose(v-offset, target_rotation.as_quat()) for v in tips[1:])
         req.max_step, req.jump_threshold, req.avoid_collisions = .002, 2., True
         if hasattr(req, 'revolute_jump_threshold'):
             req.revolute_jump_threshold = c['motion']['max_joint_step']
@@ -116,6 +117,10 @@ def main():
             if max(abs(current[n]-v) for n, v in zip(traj.joint_names, q[0])) > .001:
                 raise ValueError('robot moved; replan')
             r.execute(traj)
+            final_state = r.state()
+            final_positions = dict(zip(final_state.name, final_state.position))
+            if max(abs(final_positions[n]-v) for n, v in target_q.items()) > .01:
+                raise ValueError('returned joints differ from saved start; drawing blocked')
             report['executed'] = True
             out.write_text(json.dumps(report, indent=2))
             print('Returned to recorded drawing start.')

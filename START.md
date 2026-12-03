@@ -14,7 +14,7 @@
 | --- | --- |
 | 有效 TCP | `tip_in_link: [0.0, 0.0, 0.259]` m，以 `wrist_3_link` 表达 |
 | 落笔 | `--hover 0`，沿标定纸面定位，无负下压 |
-| 滑块 | 80%，不是机器人额定最大速度的 80% |
+| 滑块 | 当前默认 100%，按规划限速运行；11 月 24 日成功试画使用 80% |
 | 原轨迹限速 | 关节 0.10 rad/s、加速度 0.20 rad/s²、笔尖 0.015 m/s；滑块再缩放 |
 | 抬笔 | 15 mm |
 | 起点允许距离 | `motion.max_approach: 0.20` m |
@@ -134,19 +134,26 @@ ros2 run doodle_ur7e doodle --config config/local.yaml doctor
 
 `scene` 更新本项目碰撞盒；`doctor` 检查静止状态、姿态、控制器、场景、图像和曝光时刻 TF。二者不发运动。桌面、笔身、相机支架等包络必须与实物相符，不删除障碍物或关闭碰撞来让规划通过。
 
-**纸张移动就重新标定。** 先保存为新文件，不覆盖仍在使用的已核验纸面：
+**首次建立基准或更换工位时**，在保存的高位姿态获取原始视觉标定：
 
 ```bash
-ros2 run doodle_ur7e doodle --config config/local.yaml calibrate --output runs/paper-new.yaml
+mkdir -p runs
+trial_dir=$(mktemp -d runs/trial-XXXXXXXX)
+trial_paper="$trial_dir/paper.yaml"
+ros2 run doodle_ur7e doodle --config config/local.yaml calibrate --output "$trial_paper"
 ```
 
-标定用 12 帧求纸面，输出默认 `verified: false`。现场核对 XY、方向和纸高后记录核验方法，再设为 true；相机检测通过不等于高度已实测。使用下文的 `PAPER_FILE` 指定新文件。当前已成功工位的标准文件 `runs/paper.yaml` 已整理为最后成功时使用的标定，旧文件另存备份。
+标定用 12 帧求纸面，输出为 `verified: false`。保留原始文件。核验后将带实测高度的基准另存为 `runs/paper.yaml`，保留原始 `captured_unix`，用 `raw_calibration_file` 指向原始文件，`measured_vertical_clearance_m` 记录起点实测垂直间隙，记录核验方法并设为已核验。本工位已有 0.120 m 基准。更换笔、夹法、相机支架或桌面后重新核验。
 
 准备小脸笔画，不移动机器人：
 
 ```bash
 ros2 run doodle_ur7e doodle prepare images/external/smiley.png --output runs/smiley
 ```
+
+白边高对比线稿优先沿每条墨迹的内外边界连续描一圈，曲线按形状保留顶点。照片与不适合闭合描边的线稿沿用扫描算法。更换算法后从原图重新运行 `prepare`，已有的其他 `strokes.json` 保留原笔画。
+
+所有图案共用 `paper.center_strokes: true` 的默认设置。程序将所有实际笔画的包围盒中心对齐四码几何中心（当前纸板坐标 75 mm、75 mm），保持图案尺寸和方向。
 
 首次建立工位时，处于上述高位并完成配置/纸面核验后保存起点：
 
@@ -161,7 +168,7 @@ python3 scripts/save_drawing_start.py --paper runs/paper.yaml
 | 用途 | 默认文件 |
 | --- | --- |
 | 现场参数 | `config/local.yaml` |
-| 已核验纸面 | `runs/paper.yaml` |
+| 已核验的桌面基准 | `runs/paper.yaml` 及其引用的原始视觉标定 |
 | 保存的高位起点 | `runs/drawing_start.json` |
 | 小脸笔画和预览 | `runs/smiley/strokes.json`、`preview.svg` |
 
@@ -175,32 +182,34 @@ python3 scripts/save_drawing_start.py --paper runs/paper.yaml
 bash scripts/run_smiley_from_start.sh
 ```
 
-脚本依次检查本地输入文件、设置并确认滑块 80%、从实时状态完整规划并返回保存起点、再实时规划和执行 `hover=0` 小脸。任一步失败即停止。先抬到两端较高净空再加 15 mm，再平移回起点；并非直接插值关节或重放保存轨迹。画完在末笔上方抬笔 15 mm 停止。
+脚本检查输入、确认 100% 滑块，从当前姿态保持手腕朝向抬笔，到两端较高净空再加 15 mm 处绕笔尖对正，然后平移、下降并核对实测关节已回到固定起点。返回可从工作区内不同位置与朝向规划，全程检查碰撞、净空、关节连续性和末端配置。单独保存起点和直接画图的初始角度容差默认 30°。
+
+到位后自动读取 12 帧四码，按新观测更新纸面 XY 和朝向，在已核验桌面上居中绘画。起点垂直间隙与实测值允许相差 2 mm。纸面四角分别与原始视觉基准比较，每个角允许相差 3 mm。同一桌面平移、旋转纸张后按此流程直接启动。缺码、纸面升降或工具设置不符时停止检查。这里的 12 cm 是固定起点离纸间隙，绘画时使用 `hover=0`，抬笔 15 mm。
 
 要先只看返回路径：
 
 ```bash
-python3 scripts/return_drawing_start.py
+python3 scripts/return_drawing_start.py --paper runs/paper.yaml
 ```
 
 只返回，不画图：
 
 ```bash
-python3 scripts/return_drawing_start.py --execute --supervised
+python3 scripts/return_drawing_start.py --paper runs/paper.yaml --execute --supervised
 ```
 
 单独规划接触小脸，不执行：
 
 ```bash
 ros2 run doodle_ur7e doodle --config config/local.yaml draw \
-  runs/smiley/strokes.json --paper runs/paper.yaml \
+  runs/smiley/strokes.json --paper "$trial_paper" \
   --hover 0 --output runs/smiley-contact-plan
 ```
 
-使用新标定/新起点：
+若已另行获得本次实物核验过的纸面，可用以下显式覆盖方式，跳过自动配准：
 
 ```bash
-PAPER_FILE=runs/paper-new.yaml START_FILE=runs/start-new.json \
+PAPER_FILE="$trial_paper" START_FILE=runs/start-new.json \
   bash scripts/run_smiley_from_start.sh
 ```
 
@@ -208,7 +217,7 @@ PAPER_FILE=runs/paper-new.yaml START_FILE=runs/start-new.json \
 
 新笔或新工位先做 100 mm → 50 mm → 按需更低正高度 → 接触验收；使用 CLI 的 `--hover 0.10`、`0.05`、`0`，每一级先规划、再由现场验收。CLI 默认仍是 100 mm，当前脚本显式传 0。不要对新工位直接使用本次接触参数。
 
-输出在 `runs/smiley-contact-日期-时间/`。只有 controller action 成功终止才写 `plan.json` 的 `executed: true`；取消不能当作成功。
+每次创建独立的 `runs/drawing-XXXXXXXX/`，其中保存返回报告、自动配准产生的纸面和 `execution/plan.json`。只有绘画 action 成功终止才写 `executed: true`。
 
 ## 7. 记录与结束
 
@@ -219,6 +228,8 @@ python3 scripts/record_trial.py --output "runs/record-$(date +%Y%m%d-%H%M%S)" --
 ```
 
 它只记录 RealSense MP4、逐帧 ROS/接收时间戳、关节/控制器/TF/力反馈 rosbag 和输入快照，不发送运动。默认 20 分钟自动结束；看见 `VIDEO_RECORDING_READY` 并核对 rosbag 日志后，再在另一终端执行画图。视频标称 10 fps，实际时间对齐以 CSV 为准。Ctrl+C 停止此记录器不会取消其他终端的绘画。
+
+记录结束后，终端会打印项目 `videos/` 下的 MP4 归档路径。各次录像独立命名，试验目录仍保留原录像、时间戳、rosbag 和参数。
 
 停止绘画时，在**绘画终端**按 Ctrl+C，等待取消终态并确认机器人停稳。不用 Ctrl+Z，不叠加运动命令；终态未确认、明显顶纸/弯笔或状态不明时立即物理急停。
 

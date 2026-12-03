@@ -15,6 +15,8 @@ verified:
   workspace: false
   scene: false
 paper:
+  # Center the artwork bounds on the four-tag center (preserve size/aspect).
+  center_strokes: true
   width: 0.150
   height: 0.150
   margin: 0.015
@@ -29,6 +31,7 @@ camera:
   mount_position: [-0.025, 0.13, 0.0]
   mount_quaternion: [0.0, 0.0, 0.0, 1.0]
 motion:
+  start_orientation_tolerance_deg: 30.0
   # Enable in measured local.yaml after verifying live MoveIt and driver URDFs.
   geometry_tip_timing: false
   clearance: 0.015

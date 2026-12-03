@@ -69,7 +69,8 @@ class FakeRobot(Node):
         res.controller=[ControllerState(name='scaled_joint_trajectory_controller',state='active')]; return res
     def execute(self,handle):
         self.executions+=1
-        assert all(len(p.velocities)==6 and not p.accelerations for p in handle.request.trajectory.points)
+        assert all(list(p.velocities) == [0.]*6 and list(p.accelerations) == [0.]*6
+                   for p in handle.request.trajectory.points)
         if self.mode == 'abort':
             handle.abort(); return FollowJointTrajectory.Result(error_code=-4,error_string='test failure')
         if self.mode == 'wait':

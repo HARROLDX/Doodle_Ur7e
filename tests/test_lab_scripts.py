@@ -63,13 +63,16 @@ def test_recorder_invalid_duration_creates_nothing(tmp_path):
     assert result.returncode != 0 and not output.exists()
 
 
-def test_wrapper_missing_inputs_stops_before_speed_service(tmp_path):
+@pytest.mark.parametrize('paper_file,expected', [
+    ('', 'Missing local input'), ('runs/trial/paper.yaml', 'Missing local input'),
+])
+def test_wrapper_missing_inputs_stops_before_speed_service(tmp_path, paper_file, expected):
     if not Path('/opt/ros/humble/setup.bash').is_file():
         pytest.skip('wrapper requires Humble environment setup')
-    env = dict(os.environ, CONFIG_FILE=str(tmp_path/'missing.yaml'),
+    env = dict(os.environ, CONFIG_FILE=str(tmp_path/'missing.yaml'), PAPER_FILE=paper_file,
                ROS_LOCALHOST_ONLY='1', ROS_DOMAIN_ID='231')
     result = subprocess.run(['bash', str(ROOT/'scripts/run_smiley_from_start.sh')],
                             cwd=ROOT, env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode != 0
-    assert 'Missing local input' in result.stderr
+    assert expected in result.stderr
     assert 'requester:' not in result.stdout

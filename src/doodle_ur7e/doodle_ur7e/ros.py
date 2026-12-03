@@ -23,7 +23,8 @@ from rcl_interfaces.srv import GetParameters
 from shape_msgs.msg import SolidPrimitive
 from tf2_ros import Buffer, TransformListener, StaticTransformBroadcaster
 from cv_bridge import CvBridge
-from .core import (transform, waypoints, approach, timing, check_workspace, paper_transform)
+from .core import (transform, waypoints, approach, timing, check_workspace, paper_transform,
+                   align_at_tip, check_start_rotation)
 from .vision import estimate
 from .shutdown import check_stop, cancellation_cleanup
 
@@ -212,19 +213,19 @@ class Robot(Node):
         start = self.state()
         T = self.fk(start)
         R = Rotation.from_quat(self.c['link_quaternion']).as_matrix()
-        if Rotation.from_matrix(R.T@T[:3,:3]).magnitude() > .03:
-            raise ValueError('start orientation differs >0.03rad; position robot manually first')
+        check_start_rotation(Rotation.from_matrix(T[:3,:3]), Rotation.from_matrix(R), self.c)
         tip = T[:3,3] + T[:3,:3]@self.c['tip_in_link']
         tips, _ = waypoints(lines, self.c, calibration, hover)
         prefix = approach(tip, tips[0], self.c, calibration)
-        # Current orientation must match exactly enough to avoid a tip swing on approach.
+        alignment = align_at_tip(tip, Rotation.from_matrix(T[:3,:3]), Rotation.from_matrix(R), self.c)[1:]
         targets = np.vstack([prefix[1:], tips[1:]]) - R@self.c['tip_in_link']
         req = GetCartesianPath.Request()
         req.header.frame_id = self.c['base_frame']
         req.start_state.joint_state = start
         req.start_state.is_diff = True  # preserve attached tools from planning scene
         req.group_name, req.link_name = self.c['group'], self.c['ik_link']
-        req.waypoints = [pose(v, self.c['link_quaternion']) for v in targets]
+        req.waypoints = [pose(xyz, quat) for xyz, quat in alignment]
+        req.waypoints.extend(pose(v, self.c['link_quaternion']) for v in targets)
         req.max_step = self.c['motion']['max_step']
         req.jump_threshold = 2.
         req.avoid_collisions = True
@@ -265,7 +266,7 @@ class Robot(Node):
                                           self.c['base_frame'], self.c['ik_link'],
                                           list(trajectory.joint_names), self.c['tip_in_link'])
             bounds = np.maximum(bounds, hardware_model.segment_bounds(positions_for_timing))
-        times = timing(positions_for_timing, self.c, bounds)
+        times = timing(positions_for_timing, self.c, bounds, quintic=True)
         initial = dict(zip(start.name, start.position))
         if max(abs(initial[n]-v) for n,v in zip(trajectory.joint_names, trajectory.points[0].positions)) > .01:
             raise ValueError('trajectory start differs from measured joints')
@@ -273,7 +274,7 @@ class Robot(Node):
             ns = int(round(sec*1e9))
             point.time_from_start.sec, point.time_from_start.nanosec = divmod(ns, 10**9)
             point.velocities = [0.] * 6
-            point.accelerations = []
+            point.accelerations = [0.] * 6
             point.effort = []
         # Verify final FK against the intended lifted tip (detect wrong link/frame).
         final = copy.deepcopy(start)
@@ -286,7 +287,8 @@ class Robot(Node):
         out = Path(output); out.mkdir(parents=True,exist_ok=True)
         report = {'fraction':res.fraction, 'joint_names':list(trajectory.joint_names),
                   'points':len(times), 'duration_seconds':float(times[-1]), 'hover_m':hover,
-                  'executed':False, 'tip_waypoints':np.vstack([prefix[:-1],tips]).tolist(),
+                  'interpolation':'quintic_zero_velocity_and_acceleration',
+                  'executed':False, 'tip_waypoints':np.vstack([[tip]*(1+len(alignment)),prefix[1:-1],tips]).tolist(),
                   'joint_positions':[list(x.positions) for x in trajectory.points], 'times':times.tolist()}
         (out/'plan.json').write_text(json.dumps(report, indent=2))
         self.display.publish(DisplayTrajectory(trajectory_start=req.start_state, trajectory=[res.solution]))
@@ -360,20 +362,28 @@ class Robot(Node):
     def calibrate(self, output):
         poses, errors = [], []
         last = None
+        last_tf_error = ''
         deadline = time.monotonic()+(120 if self.c.get('execution_environment') == 'isaac' else 30)
         while len(poses) < 12:
             check_stop()
             if time.monotonic() > deadline:
-                raise TimeoutError('12 paper samples not obtained')
+                raise TimeoutError(f'12 paper samples not obtained; accepted {len(poses)}/12. Last TF issue: {last_tf_error or "none"}')
             rclpy.spin_once(self, timeout_sec=.1)
             if self.image is None or self.image.header.stamp == last:
                 continue
             image, msg, info = self.capture()
             last = copy.deepcopy(msg.header.stamp)
             T_cam_paper, error = estimate(image, np.array(info.k).reshape(3,3), np.array(info.d), self.c['paper'])
-            # Wait for the robot transform at exposure time; NEVER substitute latest.
+            # A startup image can predate the listener's first dynamic TF. That
+            # historical transform will never arrive by waiting on this frame.
+            # Skip it and allow new TF/images to arrive within the total deadline.
+            # Every accepted sample still uses the exact exposure-time TF.
             stamp = Time.from_msg(msg.header.stamp)
-            self.until(lambda: self.buffer.can_transform(self.c['base_frame'], msg.header.frame_id, stamp), 10. if self.c.get('execution_environment') == 'isaac' else 2.)
+            available, reason = self.buffer.can_transform(self.c['base_frame'], msg.header.frame_id,
+                                                         stamp, return_debug_tuple=True)
+            if not available:
+                last_tf_error = reason
+                continue
             T_base_cam = matrix(self.buffer.lookup_transform(self.c['base_frame'],msg.header.frame_id,stamp))
             poses.append(T_base_cam@T_cam_paper); errors.append(error)
             if self.c.get('execution_environment') == 'isaac':

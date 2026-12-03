@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+from tempfile import NamedTemporaryFile
 import time
 import cv2
 from cv_bridge import CvBridge
@@ -24,6 +25,18 @@ TOPICS = ['/joint_states', '/tf', '/tf_static', '/camera/camera/color/camera_inf
           '/io_and_status_controller/robot_program_running',
           '/force_torque_sensor_broadcaster/wrench', '/tcp_pose_broadcaster/pose',
           '/display_planned_path', '/rosout']
+
+
+def archive_video(source, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    prefix = time.strftime('%Y%m%d-%H%M%S-') + source.parent.name + '-'
+    with NamedTemporaryFile(dir=directory, prefix=prefix, suffix='.part') as staging:
+        with source.open('rb') as video:
+            shutil.copyfileobj(video, staging)
+        staging.flush()
+        archive = Path(staging.name).with_suffix('.mp4')
+        archive.hardlink_to(staging.name)
+    return archive
 
 
 def main():
@@ -112,6 +125,9 @@ def main():
             elapsed_s=time.monotonic()-started, video_note='10fps nominal; use CSV for actual timestamps'), indent=2))
         node.destroy_node()
         if rclpy.ok(): rclpy.shutdown()
+        if frames:
+            archive = archive_video(out/'realsense.mp4', Path(__file__).resolve().parents[1]/'videos')
+            print(f'Video archived: {archive}', flush=True)
 
 
 if __name__ == '__main__':

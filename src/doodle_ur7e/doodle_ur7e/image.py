@@ -4,6 +4,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
+from scipy.ndimage import gaussian_filter1d
 from .core import route, validate_strokes
 
 def getdots(IM):
@@ -56,13 +57,50 @@ def connectdots(dots):
     return contours
 
 
+def line_art_outlines(gray):
+    """Trace continuous ink boundaries on high-contrast, white-margin artwork."""
+    if np.mean((gray < 32) | (gray > 223)) < .98:
+        return None
+    _, ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    if ink[0].any() or ink[-1].any() or ink[:, 0].any() or ink[:, -1].any():
+        return None
+    contours, _ = cv2.findContours(ink, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+    lines = []
+    for contour in contours:
+        if cv2.arcLength(contour, True) < 5:
+            continue
+        # Open, one-pixel-wide marks need the original open-stroke tracer.
+        if cv2.contourArea(contour) < 2:
+            return None
+        xy = contour.reshape(-1, 2).astype(np.float32)
+        # Filter along the loop, including across its seam. Restrict corner
+        # displacement to half a working pixel before simplifying the curve.
+        delta = gaussian_filter1d(xy, 1.5, axis=0, mode='wrap') - xy
+        xy += delta / np.maximum(1., np.linalg.norm(delta, axis=1, keepdims=True) / .5)
+        points = cv2.approxPolyDP(xy, .45, True).reshape(-1, 2)
+        if len(points) < 3:
+            return None
+        lines.append(np.vstack([points, points[0]]))
+    return lines
+
+
 def sketch(image, resolution=320):
     if image is None or image.size == 0:
         raise ValueError('image not readable')
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
     h, w = gray.shape
     size = (max(2, round(w * resolution / max(w,h))), max(2, round(h * resolution / max(w,h))))
-    im = ImageOps.autocontrast(Image.fromarray(gray).resize(size), 10)
+    # Classify before autocontrast, which can turn photographs into silhouettes.
+    resized = Image.fromarray(gray).resize(size)
+    points = line_art_outlines(np.asarray(resized))
+    if not points:
+        points = scan_outlines(ImageOps.autocontrast(resized, 10))
+    # Normalize using the full image canvas; preserve aspect and whitespace.
+    result = [((pts - (np.array(size)-1)/2) / (max(size)-1) + .5).tolist() for pts in points]
+    return [x.tolist() for x in route(validate_strokes(result))]
+
+
+def scan_outlines(im):
     edges = cv2.Canny(cv2.GaussianBlur(np.array(im), (3,3), 0), 100, 200)
     # Two perpendicular scan passes recover horizontal and vertical contours.
     lines = connectdots(getdots(Image.fromarray(edges)))
@@ -74,10 +112,8 @@ def sketch(image, resolution=320):
             continue
         pts = cv2.approxPolyDP(np.asarray(line, np.float32), 1.0, False).reshape(-1,2)
         if len(pts) >= 2 and np.linalg.norm(np.diff(pts,axis=0),axis=1).sum() >= 5:
-            # Normalize using full image canvas; preserve aspect and whitespace.
-            pts = (pts - (np.array(size)-1)/2) / (max(size)-1) + .5
-            result.append(pts.tolist())
-    return [x.tolist() for x in route(validate_strokes(result))]
+            result.append(pts)
+    return result
 
 
 def preview(lines, path):
