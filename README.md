@@ -1,18 +1,20 @@
-# Doodle_Ur7e
+# Doole_ur7e
 
 **简体中文** · [English](README.en.md)
 
-**UC Berkeley · EECS 106 期末项目 · Introduction to Robotics**
+**UC Berkeley · EECS 106A 期末项目 · Introduction to Robotics**
 
-Doodle_Ur7e 是一个从数字图像到纸面笔迹的机械臂绘画系统。UR7e 夹持画笔，腕部 Intel RealSense D435i 识别纸张上的四个 ArUco 标记，ROS 2 Humble 与 MoveIt 将图像转换成机械臂可以执行的绘画动作。
+Doole_ur7e 是一个从数字图像到纸面笔迹的机械臂绘画系统。UR7e 夹持画笔，腕部 Intel RealSense D435i 识别纸张上的四个 ArUco 标记，ROS 2 Humble 与 MoveIt 将图像转换成机械臂可以执行的绘画动作。
 
-## 真机演示
+**[项目网站](https://baymax-draws-berkeley.xiaharrold2004.chatgpt.site/)**
 
-UR7e 在 A4 标记板上绘制笑脸。绘画片段为 **5×** 倍速，片尾展示实拍成品。
+## 真机绘制《蒙娜丽莎》
 
-| 真机视频 · 5× | 实拍成品 |
-| :---: | :---: |
-| https://github.com/user-attachments/assets/4e70dbe8-b4d5-4a94-be58-0d529350e264 | <img src="docs/assets/ur7e_real_smiley.jpg" alt="UR7e 在 ArUco 标记板上画出的绿色笑脸" width="360"> |
+UR7e 用 73 笔绘出肖像。35 秒影片保留了成员的原速请求，随后以 21.1 倍速展示完整绘画过程。
+
+[![播放蒙娜丽莎真机演示](docs/assets/mona-lisa-cover.jpg)](https://baymax-draws-berkeley.xiaharrold2004.chatgpt.site/media/portrait-chapter.mp4)
+
+[播放蒙娜丽莎真机演示](https://baymax-draws-berkeley.xiaharrold2004.chatgpt.site/media/portrait-chapter.mp4) · [仓库内的 MP4](docs/assets/mona-lisa.mp4)
 
 ## 从图像到纸面
 
@@ -25,11 +27,3 @@ UR7e 在 A4 标记板上绘制笑脸。绘画片段为 **5×** 倍速，片尾�
 每次绘画先返回保存的六关节起点，再由腕部相机采集 12 帧四码观测，更新纸面位置与朝向。程序将笔画包围盒的中心对齐四码中心。高对比线稿可沿连续轮廓描边，绘画轨迹采用五次插值平滑启停。
 
 2026 年 12 月 3 日，UR7e 完整执行了《蒙娜丽莎》的 73 笔线稿。控制器报告 499 个轨迹点、路径完成率 100%，规划时长约 9 分 7 秒。本次四角最大高度偏差为 2.06 mm，低于 3 mm 容差。纸面配准、该次试画的 4 mm 落笔修正和记录方法见[真机运行指南](START.md)。
-
-在已完成现场标定的工位，运行 `bash scripts/run_smiley_from_start.sh` 可从固定起点画笑脸。默认速度滑块为 100%，实际运动仍受规划的关节和笔尖限速约束。首次部署请先完成[安装、夹笔与基准标定](START.md)。
-
-## Isaac Sim 仿真
-
-同一绘画流程也可在 Isaac Sim 中演示。画面右侧显示仿真中记录的笔尖轨迹，视频以 **60×** 倍速播放。
-
-https://github.com/user-attachments/assets/a8bf325a-bb5c-4368-9122-c668cab0786e
