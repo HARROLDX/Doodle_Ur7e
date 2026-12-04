@@ -10,9 +10,9 @@ Doole_ur7e 是一个从数字图像到纸面笔迹的机械臂绘画系统。UR7
 
 ## 真机绘制《蒙娜丽莎》
 
-UR7e 用 73 笔绘出肖像。35 秒影片保留了成员的原速请求，随后以 21.1 倍速展示完整绘画过程。
+UR7e 用 73 笔绘出肖像。影片以 21.1 倍速，在 28 秒内展示完整绘画过程。
 
-https://github.com/user-attachments/assets/961f3e38-0779-42e4-9a9d-5749422b2d36
+https://github.com/user-attachments/assets/8b82b68f-5a50-4376-afc8-57730524ede5
 
 ## 从图像到纸面
 
