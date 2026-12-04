@@ -12,9 +12,7 @@ Doole_ur7e is a robotic drawing system that turns a digital image into pen strok
 
 The UR7e draws the portrait in 73 strokes. The 35-second film includes the original spoken request and the complete drawing at 21.1× speed.
 
-[![Play the Mona Lisa hardware demo](docs/assets/mona-lisa-cover.jpg)](https://baymax-draws-berkeley.xiaharrold2004.chatgpt.site/media/portrait-chapter.mp4)
-
-[Play the Mona Lisa hardware demo](https://baymax-draws-berkeley.xiaharrold2004.chatgpt.site/media/portrait-chapter.mp4) · [Video in this repository](docs/assets/mona-lisa.mp4)
+https://github.com/user-attachments/assets/961f3e38-0779-42e4-9a9d-5749422b2d36
 
 ## From Image to Paper
 
